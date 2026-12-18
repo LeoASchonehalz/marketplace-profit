@@ -14,8 +14,8 @@ vendedor).
 
 ## Fases
 1. Script de terminal que lê as planilhas e mostra lucro por produto e por portal, com testes ✓
-2. Banco (MySQL) e importação ← **atual**
-3. API (FastAPI)
+2. Banco (MySQL) e importação ✓
+3. API (FastAPI) ← **atual**
 4. Dashboard (React + TypeScript + Vite): faturamento, lucro, margem e devoluções, com filtro por período, portal e produto
 5. Deploy com dados fictícios e README
 6. Integração com a API do Mercado Livre via OAuth
@@ -46,6 +46,15 @@ vendedor).
   uma mudança vale a partir de `--vigencia` (padrão: hoje). Cada item de pedido grava o custo
   vigente na data da venda (`unit_cost_at_sale`); mudar o custo depois não altera vendas antigas.
   Itens sem custo (pendentes) recebem o custo quando ele for cadastrado ou o anúncio for vinculado.
+
+## API
+- Dinheiro sai em JSON como string (`"60.44"`), nunca como número: números em JavaScript são float.
+- Lucro e custo pendentes saem como `null`, nunca `0`. `profit_is_partial` indica soma parcial.
+- `GET /api/report` aceita `start`, `end`, `marketplace`, `product` (SKU) e `tax_rate` (%; padrão
+  `TAX_RATE_PERCENT` ou 6) e devolve total, por produto, por portal, produto × portal e por mês.
+- Uploads ficam numa pasta temporária só durante a leitura; o arquivo nunca é guardado.
+- Ainda não há login: não expor a API na internet com dados reais.
+- CORS liberado para `CORS_ORIGINS` (padrão `http://localhost:5173`, o Vite).
 
 ## Privacidade
 - Nunca salvar nome, CPF, endereço ou telefone de compradores. Os adaptadores descartam essas
@@ -81,6 +90,10 @@ src/sales_profit/
     tables.py       tabelas SQLAlchemy (DECIMAL para dinheiro)
     catalog.py      produtos, histórico de custo, vínculos, preenchimento de custos pendentes
     orders.py       importação idempotente de pedidos e leitura para o relatório
+  api/
+    app.py          aplicação FastAPI (create_app) e tratamento de erros
+    schemas.py      corpos de resposta (pydantic)
+    routes/         reports.py, catalog.py, imports.py
 migrations/       migrações Alembic (uma por mudança de tabela)
 docker/           script que cria o banco de testes no MySQL do Docker
 tests/            pytest; test_report.py confere o gabarito de docs/formatos-marketplaces.md;
@@ -122,6 +135,9 @@ python -m sales_profit relatorio-arquivos --products data/sample/custos_ficticio
   --links data/sample/links.csv `
   --orders mercadolivre data/sample/ml_vendas_ficticio.xlsx `
   --orders shopee data/sample/shopee_pedidos_ficticio.xlsx
+
+# API (documentação interativa em http://localhost:8000/docs)
+uvicorn sales_profit.api.app:app --reload
 
 # nova migração depois de mudar db/tables.py
 alembic revision --autogenerate -m "descricao"
