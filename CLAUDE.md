@@ -13,8 +13,8 @@ vendedor).
 - Não avançar de fase sem confirmação do dono.
 
 ## Fases
-1. Script de terminal que lê as planilhas e mostra lucro por produto e por portal, com testes ← **atual**
-2. Banco (MySQL) e importação
+1. Script de terminal que lê as planilhas e mostra lucro por produto e por portal, com testes ✓
+2. Banco (MySQL) e importação ← **atual**
 3. API (FastAPI)
 4. Dashboard (React + TypeScript + Vite): faturamento, lucro, margem e devoluções, com filtro por período, portal e produto
 5. Deploy com dados fictícios e README
@@ -40,11 +40,16 @@ vendedor).
   uma versão mais nova do pedido substitui a anterior.
 - Cada marketplace é um adaptador com a mesma interface (`src/sales_profit/adapters/base.py`).
   Adicionar um portal = novo arquivo em `adapters/` + uma linha no registro em `adapters/__init__.py`.
-- Vínculo anúncio → produto: automático por SKU igual; manual via `links.csv` (o manual vence).
+- Vínculo anúncio → produto: automático por SKU igual; manual via `links.csv` ou comando `vincular`
+  (o manual vence).
+- Histórico de custo (`product_costs`): o primeiro custo de um produto vale para todo o passado;
+  uma mudança vale a partir de `--vigencia` (padrão: hoje). Cada item de pedido grava o custo
+  vigente na data da venda (`unit_cost_at_sale`); mudar o custo depois não altera vendas antigas.
+  Itens sem custo (pendentes) recebem o custo quando ele for cadastrado ou o anúncio for vinculado.
 
 ## Privacidade
 - Nunca salvar nome, CPF, endereço ou telefone de compradores. Os adaptadores descartam essas
-  colunas logo após a leitura (`drop_personal_data`).
+  colunas logo após a leitura (`drop_personal_data`), e nenhuma tabela tem colunas para isso.
 - Planilhas reais ficam em `data/private/` (no `.gitignore`). **Não abrir arquivos dessa pasta sem o dono pedir.**
 - Testes e demo usam somente dados fictícios (`data/sample/`).
 
@@ -71,7 +76,15 @@ src/sales_profit/
   report.py       agrega por produto, portal e produto × portal
   display.py      tabelas de texto para o terminal
   cli.py          linha de comando
-tests/            pytest; test_report.py confere o gabarito de docs/formatos-marketplaces.md
+  db/
+    connection.py   URL do banco (DATABASE_URL) e sessões
+    tables.py       tabelas SQLAlchemy (DECIMAL para dinheiro)
+    catalog.py      produtos, histórico de custo, vínculos, preenchimento de custos pendentes
+    orders.py       importação idempotente de pedidos e leitura para o relatório
+migrations/       migrações Alembic (uma por mudança de tabela)
+docker/           script que cria o banco de testes no MySQL do Docker
+tests/            pytest; test_report.py confere o gabarito de docs/formatos-marketplaces.md;
+                  testes marcados `db` usam TEST_DATABASE_URL e são pulados sem MySQL
 data/sample/      dados fictícios
 docs/             pesquisa de formatos e taxas dos portais
 ```
@@ -82,13 +95,36 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 
+# MySQL local (Docker Desktop). Cria também o banco de testes.
+docker compose up -d
+
 # testes
 pytest
 
-# relatório com os dados fictícios
-python -m sales_profit --products data/sample/custos_ficticio.csv --links data/sample/links.csv `
+# banco: criar/atualizar tabelas
+python -m sales_profit banco-atualizar
+
+# carregar os dados fictícios
+python -m sales_profit importar-produtos data/sample/custos_ficticio.csv
+python -m sales_profit importar-vinculos data/sample/links.csv
+python -m sales_profit importar-pedidos mercadolivre data/sample/ml_vendas_ficticio.xlsx
+python -m sales_profit importar-pedidos shopee data/sample/shopee_pedidos_ficticio.xlsx
+
+# relatório a partir do banco (opções: --tax-rate 6 --start 2026-11-01 --end 2026-11-30)
+python -m sales_profit relatorio
+
+# vínculo manual e mudança de custo
+python -m sales_profit vincular shopee FONEX-PRETO FONE-X-PT
+python -m sales_profit importar-produtos custos.csv --vigencia 2026-12-01
+
+# relatório direto das planilhas, sem banco (fase 1)
+python -m sales_profit relatorio-arquivos --products data/sample/custos_ficticio.csv `
+  --links data/sample/links.csv `
   --orders mercadolivre data/sample/ml_vendas_ficticio.xlsx `
   --orders shopee data/sample/shopee_pedidos_ficticio.xlsx
 
-# opções: --tax-rate 6  --start 2026-11-01  --end 2026-11-30
+# nova migração depois de mudar db/tables.py
+alembic revision --autogenerate -m "descricao"
+alembic upgrade head
 ```
+O banco usa `DATABASE_URL` (padrão em `.env.example`, igual ao docker-compose).
