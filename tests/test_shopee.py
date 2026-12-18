@@ -41,9 +41,11 @@ def test_repeated_order_fees_are_counted_once(orders):
     assert (mug.fees, headphone.fees) == (D("12.36"), D("40.31"))
 
 
-def test_item_return(orders):
+def test_item_return_gets_commission_back(orders):
+    item = orders["2611FICT05"].items[0]
     assert orders["2611FICT05"].status is OrderStatus.COMPLETED
-    assert orders["2611FICT05"].items[0].status is OrderStatus.RETURNED
+    assert item.status is OrderStatus.RETURNED
+    assert item.fees == D("20.00")  # service fee only; commission 19.59 refunded
     assert orders["2611FICT04"].status is OrderStatus.CANCELLED
 
 

@@ -66,8 +66,8 @@ def test_matches_expected_table(report, row):
 def test_return_is_a_separate_loss(report):
     headphone = pairs(report)[("FONE-X-PT", "shopee")]
     assert headphone.returned_units == 1
-    assert headphone.returns_loss == D("-39.59")  # fees of the refunded order
-    assert round_cents(headphone.profit) == D("59.11") - D("39.59")
+    assert headphone.returns_loss == D("-20.00")  # service fee; commission was refunded
+    assert round_cents(headphone.profit) == D("59.11") - D("20.00")
 
 
 def test_cancelled_orders_are_counted_but_not_billed(report):

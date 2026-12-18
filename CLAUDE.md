@@ -33,6 +33,7 @@ vendedor).
 - Devoluções aparecem separadas (fora das colunas de venda): receita zero, sem imposto, produto
   volta ao estoque (sem custo), e comissão, frete e ajustes pagos pelo vendedor contam como perda.
   A devolução pode ser do pedido inteiro ou de um item só (status por item).
+  Cada adaptador aplica o que o portal devolve: a Shopee devolve a comissão no reembolso.
 - Valores monetários sempre em `Decimal`, nunca `float`. Planilhas são lidas com todas as células como texto.
 - Colunas são localizadas pelo nome, nunca pela posição. O cabeçalho é achado pelo conteúdo.
 - Importar a mesma planilha duas vezes não duplica pedidos. Pedido = (marketplace, id externo);

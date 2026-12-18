@@ -10,6 +10,8 @@ Format details handled here:
 - fee columns are order values repeated on every row of the order [C]:
   they are read once and split among the items by subtotal;
 - "Status da Devolução / Reembolso" marks a single returned item [C];
+- Shopee gives the commission back on a refund (confirmed by the seller,
+  2026-12-18), so a refunded item has no commission; other fees still count;
 - the file has no seller shipping column, so shipping is zero for now.
 
 Later: fees will come from the "Minha Renda" report (net fees actually
@@ -40,9 +42,10 @@ PARENT_SKU = "Nº de referência do SKU principal"  # may be empty, optional
 QUANTITY = "Quantidade"
 SUBTOTAL = "Subtotal do produto"
 # Order-level costs for the seller, repeated on each row [C].
-ORDER_FEES = ("Taxa de comissão", "Taxa de serviço", "Taxa de transação", "Cupom do vendedor")
+COMMISSION = "Taxa de comissão"
+OTHER_FEES = ("Taxa de serviço", "Taxa de transação", "Cupom do vendedor")
 
-REQUIRED = [ORDER_ID, STATUS, DATE, PRODUCT_NAME, SKU, QUANTITY, SUBTOTAL, *ORDER_FEES]
+REQUIRED = [ORDER_ID, STATUS, DATE, PRODUCT_NAME, SKU, QUANTITY, SUBTOTAL, COMMISSION, *OTHER_FEES]
 DATE_FORMAT = "%Y-%m-%d %H:%M"  # [B]
 
 STATUSES = {  # [B]
@@ -106,11 +109,13 @@ class ShopeeAdapter(MarketplaceAdapter):
     def _parse_order(self, order_id: str, rows: list[pd.Series]):
         first = rows[0]
         subtotals = [money_or_zero(r[SUBTOTAL]) for r in rows]
-        order_fees = sum((money_or_zero(first[c]) for c in ORDER_FEES), ZERO)
-        fees = allocate(order_fees, subtotals)
+        commissions = allocate(money_or_zero(first[COMMISSION]), subtotals)
+        other_fees = allocate(sum((money_or_zero(first[c]) for c in OTHER_FEES), ZERO), subtotals)
 
         items, listings = [], []
-        for row, subtotal, fee in zip(rows, subtotals, fees):
+        for row, subtotal, commission, other in zip(rows, subtotals, commissions, other_fees):
+            status = parse_return_status(row.get(RETURN_STATUS, ""))
+            refunded = status is OrderStatus.RETURNED
             sku = row[SKU].strip() or row.get(PARENT_SKU, "").strip()
             title = row[PRODUCT_NAME].strip()
             variation = row.get(VARIATION_NAME, "").strip()
@@ -122,9 +127,9 @@ class ShopeeAdapter(MarketplaceAdapter):
                 listing_external_id=listing_id,
                 quantity=int(row[QUANTITY]),
                 revenue=subtotal,
-                fees=fee,
+                fees=other if refunded else commission + other,
                 seller_shipping=ZERO,
-                status=parse_return_status(row.get(RETURN_STATUS, "")),
+                status=status,
             ))
             listings.append(Listing(self.name, listing_id, full_title, seller_sku=sku or None))
 
