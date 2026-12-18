@@ -1,7 +1,0 @@
-pedido_id;status_pedido;data_pedido;anuncio_id;titulo_anuncio;sku_vendedor;qtd;preco_unitario;taxas_total;frete_vendedor;nome_comprador;telefone_comprador;endereco_entrega
-SP1001;Concluído;02/12/2026;SH-11;Caneca Térmica 500ml Inox;CAN-001;2;49,90;19,96;0,00;Fulano Teste;(00) 0000-0000;Rua Fictícia, 1
-SP1002;Concluído;03/12/2026;SH-12;Garrafa Inox 1 Litro;GAR-002;1;79,90;15,98;4,50;Beltrana Teste;(00) 0000-0001;Rua Fictícia, 2
-SP1002;Concluído;03/12/2026;SH-11;Caneca Térmica 500ml Inox;CAN-001;1;49,90;9,98;0,00;Beltrana Teste;(00) 0000-0001;Rua Fictícia, 2
-SP1003;Cancelado;04/12/2026;SH-12;Garrafa Inox 1 Litro;GAR-002;1;79,90;0,00;0,00;Ciclano Teste;(00) 0000-0002;Rua Fictícia, 3
-SP1004;Devolvido;05/12/2026;SH-11;Caneca Térmica 500ml Inox;CAN-001;1;49,90;9,98;12,00;Fulano Teste;(00) 0000-0000;Rua Fictícia, 1
-SP1005;Enviado;10/12/2026;SH-14;Luminária LED Mesa Articulada;LUM-004;1;129,00;25,80;0,00;Ciclano Teste;(00) 0000-0002;Rua Fictícia, 3

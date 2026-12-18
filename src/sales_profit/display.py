@@ -31,6 +31,7 @@ def _row(summary: Summary) -> dict[str, str]:
         "Comissões": format_brl(summary.fees),
         "Frete": format_brl(summary.shipping),
         "Imposto": format_brl(summary.tax),
+        "Ajustes": format_brl(summary.adjustments),
         "Custo": format_brl(summary.product_cost) if not summary.cost_pending else PENDING,
         "Lucro": _profit_text(summary),
         "Margem": _margin_text(summary.margin),
@@ -72,7 +73,7 @@ def render(report: Report) -> str:
 
     notes = [
         "",
-        "Lucro = faturamento - comissões - frete - imposto - custo. Devoluções entram como perda.",
+        "Lucro = faturamento - comissões - frete - imposto - custo + ajustes - perda com devoluções.",
         f"'{PENDING}': produto sem custo cadastrado; o lucro não é calculado.",
         "'*': lucro parcial, soma apenas os itens com custo cadastrado.",
     ]

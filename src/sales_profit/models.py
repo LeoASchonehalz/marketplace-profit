@@ -35,11 +35,15 @@ class Listing:
 
 @dataclass(frozen=True)
 class OrderItem:
+    """One product line of an order. Money values are totals for the line."""
+
     listing_external_id: str
     quantity: int
-    unit_price: Decimal
-    commission: Decimal  # total commission and fees for this line
-    seller_shipping: Decimal  # shipping paid by the seller for this line
+    revenue: Decimal  # gross revenue of the line (price x quantity)
+    fees: Decimal  # commission and marketplace fees, as a positive cost
+    seller_shipping: Decimal  # shipping paid by the seller, as a positive cost
+    adjustments: Decimal = Decimal("0")  # unexplained differences, signed (+ credit, - debit)
+    status: "OrderStatus | None" = None  # item-level status when it differs from the order
     unit_cost_at_sale: Decimal | None = None  # filled from the product catalog
 
 

@@ -4,7 +4,7 @@ Sums are done in plain Python with Decimal. pandas would turn the values
 into float, which is exactly what we must avoid with money.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
@@ -17,15 +17,17 @@ from .profit import LineKind, compute_line
 @dataclass
 class Summary:
     units_sold: int = 0
-    revenue: Decimal = ZERO  # sales only; returns and cancellations excluded
+    # Sales columns: returns and cancellations excluded.
+    revenue: Decimal = ZERO
     fees: Decimal = ZERO
     shipping: Decimal = ZERO
     tax: Decimal = ZERO
+    adjustments: Decimal = ZERO
     product_cost: Decimal = ZERO
     known_profit: Decimal = ZERO  # profit of lines whose cost is known
     pending_units: int = 0  # units sold without a registered cost
     returned_units: int = 0
-    returns_loss: Decimal = ZERO  # already included in known_profit
+    returns_loss: Decimal = ZERO  # negative; already included in known_profit
     cancelled_orders: set[tuple[str, str]] = field(default_factory=set)
 
     @property
@@ -83,10 +85,7 @@ def _product_key(listing: Listing, products: dict[str, Product]) -> ProductKey:
 def _with_cost(item: OrderItem, listing: Listing, products: dict[str, Product]) -> OrderItem:
     """Phase 1 uses the current catalog cost as the cost at sale date."""
     cost = products[listing.product_sku].cost if listing.product_sku else None
-    return OrderItem(
-        item.listing_external_id, item.quantity, item.unit_price,
-        item.commission, item.seller_shipping, cost,
-    )
+    return replace(item, unit_cost_at_sale=cost)
 
 
 def _add(summary: Summary, order: Order, item: OrderItem, tax_rate: Decimal) -> None:
@@ -94,15 +93,17 @@ def _add(summary: Summary, order: Order, item: OrderItem, tax_rate: Decimal) -> 
     if line.kind is LineKind.CANCELLED:
         summary.cancelled_orders.add(order.key)
         return
-    summary.fees += line.fees
-    summary.shipping += line.shipping
     if line.kind is LineKind.RETURN:
+        # Returns stay out of the sales columns and show up only as a loss.
         summary.returned_units += line.quantity
         summary.returns_loss += line.profit
         summary.known_profit += line.profit
         return
     summary.units_sold += line.quantity
     summary.revenue += line.revenue
+    summary.fees += line.fees
+    summary.shipping += line.shipping
+    summary.adjustments += line.adjustments
     summary.tax += line.tax
     if line.cost_pending:
         summary.pending_units += line.quantity

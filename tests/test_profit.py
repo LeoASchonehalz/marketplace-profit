@@ -9,13 +9,15 @@ D = Decimal
 TAX = D("0.06")
 
 
-def item(cost="20.00", quantity=2):
+def item(cost="20.00", quantity=2, adjustments="0", status=None):
     return OrderItem(
         listing_external_id="L1",
         quantity=quantity,
-        unit_price=D("50.00"),
-        commission=D("12.00"),
+        revenue=D("100.00"),
+        fees=D("12.00"),
         seller_shipping=D("8.00"),
+        adjustments=D(adjustments),
+        status=status,
         unit_cost_at_sale=None if cost is None else D(cost),
     )
 
@@ -66,3 +68,13 @@ def test_return_counts_fees_and_shipping_as_loss():
 def test_invalid_tax_rate(rate):
     with pytest.raises(ValueError):
         compute_line(item(), OrderStatus.COMPLETED, D(rate))
+
+
+def test_adjustments_enter_profit():
+    result = compute_line(item(adjustments="-5.00"), OrderStatus.COMPLETED, TAX)
+    assert result.profit == D("29.00")
+
+
+def test_item_status_overrides_order_status():
+    result = compute_line(item(status=OrderStatus.RETURNED), OrderStatus.COMPLETED, TAX)
+    assert result.kind is LineKind.RETURN
