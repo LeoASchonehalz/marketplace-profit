@@ -24,7 +24,10 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def import_orders(session: Session, adapter: MarketplaceAdapter, path: str | Path) -> ImportStats:
+def import_orders(
+    session: Session, adapter: MarketplaceAdapter, path: str | Path, file_name: str | None = None
+) -> ImportStats:
+    """file_name: name to record in the import history (default: the path's name)."""
     path = Path(path)
     parsed = adapter.load(path)
 
@@ -39,7 +42,7 @@ def import_orders(session: Session, adapter: MarketplaceAdapter, path: str | Pat
         )
     }
 
-    batch = ImportRow(marketplace=adapter.name, file_name=path.name, file_sha256=_sha256(path))
+    batch = ImportRow(marketplace=adapter.name, file_name=file_name or path.name, file_sha256=_sha256(path))
     session.add(batch)
     stats = ImportStats()
     for order in parsed.orders:
