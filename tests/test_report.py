@@ -5,7 +5,7 @@ import pytest
 
 from conftest import LINKS_FILE, ML_FILE, PRODUCTS_FILE, SHOPEE_FILE
 from sales_profit.adapters import get_adapter
-from sales_profit.catalog import link_listings, load_links, load_products
+from sales_profit.catalog import apply_current_costs, link_listings, load_links, load_products
 from sales_profit.importer import OrderBook
 from sales_profit.money import round_cents
 from sales_profit.report import build_report
@@ -34,7 +34,8 @@ def data():
     book.add(get_adapter("shopee").load(SHOPEE_FILE))
     linked = link_listings(list(book.listings.values()), products, load_links(LINKS_FILE))
     listings = {(l.marketplace, l.external_id): l for l in linked}
-    return list(book.orders.values()), listings, products
+    orders = apply_current_costs(list(book.orders.values()), listings, products)
+    return orders, listings, products
 
 
 @pytest.fixture(scope="module")
@@ -100,6 +101,7 @@ def test_unlinked_listing_without_manual_link(data):
     orders, listings, products = data
     from dataclasses import replace
     listings = {k: replace(l, product_sku=None) if k == ("shopee", "FONEX-PRETO") else l for k, l in listings.items()}
+    orders = apply_current_costs(orders, listings, products)
     report = build_report(orders, listings, products, TAX)
     assert [l.external_id for l in report.unlinked_listings] == ["FONEX-PRETO"]
     assert any(not k.linked for k in report.by_product)

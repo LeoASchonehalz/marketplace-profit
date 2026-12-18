@@ -7,11 +7,12 @@ Linking rule: a manual link wins; otherwise a listing is linked
 automatically when its seller SKU equals a product SKU.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
 
-from .models import Listing, Product
+from .models import Listing, Order, Product
 from .money import parse_money
 
 ListingKey = tuple[str, str]  # (marketplace, listing external id)
@@ -77,3 +78,17 @@ def link_listings(
             listing.marketplace, listing.external_id, listing.title, listing.seller_sku, sku,
         ))
     return linked
+
+
+def apply_current_costs(
+    orders: list[Order], listings: dict[ListingKey, Listing], products: dict[str, Product]
+) -> list[Order]:
+    """File mode (no database): use today's catalog cost as the cost at sale date."""
+    result = []
+    for order in orders:
+        items = []
+        for item in order.items:
+            sku = listings[(order.marketplace, item.listing_external_id)].product_sku
+            items.append(replace(item, unit_cost_at_sale=products[sku].cost if sku else None))
+        result.append(replace(order, items=tuple(items)))
+    return result

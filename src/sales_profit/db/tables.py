@@ -92,6 +92,7 @@ class OrderRow(Base):
     status: Mapped[OrderStatus] = mapped_column(Status)
     last_import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id", ondelete="SET NULL"))
 
+    last_import: Mapped[ImportRow | None] = relationship()
     items: Mapped[list["OrderItemRow"]] = relationship(
         back_populates="order", cascade="all, delete-orphan", order_by="OrderItemRow.position"
     )

@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from .adapters import ADAPTERS, AdapterError, get_adapter
-from .catalog import CatalogError, link_listings, load_links, load_products
+from .catalog import CatalogError, apply_current_costs, link_listings, load_links, load_products
 from .display import render
 from .importer import OrderBook
 from .report import build_report
@@ -64,9 +64,8 @@ def main(argv: list[str] | None = None) -> int:
             )
         linked = link_listings(list(book.listings.values()), products, load_links(args.links))
         listings = {(l.marketplace, l.external_id): l for l in linked}
-        report = build_report(
-            list(book.orders.values()), listings, products, args.tax_rate, args.start, args.end
-        )
+        orders = apply_current_costs(list(book.orders.values()), listings, products)
+        report = build_report(orders, listings, products, args.tax_rate, args.start, args.end)
     except (AdapterError, CatalogError, FileNotFoundError) as error:
         print(f"Erro: {error}", file=sys.stderr)
         return 1

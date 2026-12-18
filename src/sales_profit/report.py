@@ -1,10 +1,11 @@
 """Aggregates order lines into profit per product and per marketplace.
 
-Sums are done in plain Python with Decimal. pandas would turn the values
+Each order item must already carry its unit cost (unit_cost_at_sale);
+None means "custo pendente". Sums are done in plain Python with Decimal. pandas would turn the values
 into float, which is exactly what we must avoid with money.
 """
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
@@ -82,12 +83,6 @@ def _product_key(listing: Listing, products: dict[str, Product]) -> ProductKey:
     )
 
 
-def _with_cost(item: OrderItem, listing: Listing, products: dict[str, Product]) -> OrderItem:
-    """Phase 1 uses the current catalog cost as the cost at sale date."""
-    cost = products[listing.product_sku].cost if listing.product_sku else None
-    return replace(item, unit_cost_at_sale=cost)
-
-
 def _add(summary: Summary, order: Order, item: OrderItem, tax_rate: Decimal) -> None:
     line = compute_line(item, order.status, tax_rate)
     if line.kind is LineKind.CANCELLED:
@@ -128,9 +123,8 @@ def build_report(
     for order in orders:
         if start and order.order_date < start or end and order.order_date > end:
             continue
-        for raw_item in order.items:
-            listing = listings[(order.marketplace, raw_item.listing_external_id)]
-            item = _with_cost(raw_item, listing, products)
+        for item in order.items:
+            listing = listings[(order.marketplace, item.listing_external_id)]
             key = _product_key(listing, products)
             for summary in (
                 by_product.setdefault(key, Summary()),
