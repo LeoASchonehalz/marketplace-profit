@@ -1,0 +1,6 @@
+venda_id,estado,data_venda,anuncio_mlb,titulo,sku,unidades,preco,tarifa_venda,custo_envio_vendedor,comprador,cpf_comprador,endereco
+ML5001,Entregue,2026-12-01,MLB900001,Caneca Térmica Inox 500 ml,CAN-001,3,52.00,21.06,18.90,Fulano Teste,000.000.000-00,Rua Fictícia 1
+ML5002,Entregue,2026-12-06,MLB900002,Garrafa Térmica Inox 1L,GAR-002,1,84.90,11.46,0.00,Beltrana Teste,000.000.000-01,Rua Fictícia 2
+ML5003,Entregue,2026-12-07,MLB900003,Kit 4 Porta Copos de Bambu,,2,24.90,6.72,0.00,Ciclano Teste,000.000.000-02,Rua Fictícia 3
+ML5004,Devolvida,2026-12-08,MLB900002,Garrafa Térmica Inox 1L,GAR-002,1,84.90,0.00,22.50,Fulano Teste,000.000.000-00,Rua Fictícia 1
+ML5005,Entregue,2026-12-09,MLB900005,Suporte de Celular Ajustável,SUP-009,1,39.90,5.39,0.00,Beltrana Teste,000.000.000-01,Rua Fictícia 2
