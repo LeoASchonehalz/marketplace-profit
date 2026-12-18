@@ -68,6 +68,7 @@ class Report:
     by_product: dict[ProductKey, Summary]
     by_marketplace: dict[str, Summary]
     by_product_and_marketplace: dict[tuple[ProductKey, str], Summary]
+    by_month: dict[str, Summary]  # "2026-11" -> summary, in date order
     total: Summary
     unlinked_listings: list[Listing]
 
@@ -114,22 +115,36 @@ def build_report(
     tax_rate: Decimal,
     start: date | None = None,
     end: date | None = None,
+    marketplace: str | None = None,
+    product_id: str | None = None,
 ) -> Report:
+    """Filters: period (start/end, inclusive), marketplace and product.
+
+    product_id is a ProductKey.id: the SKU, or "marketplace:listing" for an
+    unlinked listing.
+    """
     by_product: dict[ProductKey, Summary] = {}
     by_marketplace: dict[str, Summary] = {}
     by_pair: dict[tuple[ProductKey, str], Summary] = {}
+    by_month: dict[str, Summary] = {}
     total = Summary()
 
-    for order in orders:
+    for order in sorted(orders, key=lambda o: o.order_date):
         if start and order.order_date < start or end and order.order_date > end:
             continue
+        if marketplace and order.marketplace != marketplace:
+            continue
+        month = order.order_date.strftime("%Y-%m")
         for item in order.items:
             listing = listings[(order.marketplace, item.listing_external_id)]
             key = _product_key(listing, products)
+            if product_id and key.id != product_id:
+                continue
             for summary in (
                 by_product.setdefault(key, Summary()),
                 by_marketplace.setdefault(order.marketplace, Summary()),
                 by_pair.setdefault((key, order.marketplace), Summary()),
+                by_month.setdefault(month, Summary()),
                 total,
             ):
                 _add(summary, order, item, tax_rate)
@@ -138,4 +153,4 @@ def build_report(
         (l for l in listings.values() if l.product_sku is None),
         key=lambda l: (l.marketplace, l.external_id),
     )
-    return Report(by_product, by_marketplace, by_pair, total, unlinked)
+    return Report(by_product, by_marketplace, by_pair, by_month, total, unlinked)
