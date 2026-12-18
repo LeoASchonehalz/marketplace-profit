@@ -79,7 +79,10 @@ def read_table(path: Path, anchor: str, sheet: str | int = 0, csv_separator: str
     is read as text: numbers are converted to Decimal later.
     """
     if path.suffix.lower() in (".xlsx", ".xls"):
-        raw = pd.read_excel(path, sheet_name=sheet, header=None, dtype=str, keep_default_na=False)
+        try:
+            raw = pd.read_excel(path, sheet_name=sheet, header=None, dtype=str, keep_default_na=False)
+        except ValueError as error:  # e.g. sheet "Vendas BR" not found
+            raise AdapterError(f"{path.name}: não foi possível ler a planilha ({error})") from error
     else:
         raw = pd.read_csv(
             path, header=None, dtype=str, keep_default_na=False,

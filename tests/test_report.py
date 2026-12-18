@@ -110,3 +110,21 @@ def test_unlinked_listing_without_manual_link(data):
 def test_totals_match_sum_of_marketplaces(report):
     assert report.total.revenue == sum(s.revenue for s in report.by_marketplace.values())
     assert report.total.known_profit == sum(s.known_profit for s in report.by_marketplace.values())
+
+
+def test_filter_by_marketplace(data):
+    report = build_report(*data, TAX, marketplace="shopee")
+    assert list(report.by_marketplace) == ["shopee"]
+    assert report.total.revenue == D("473.40")
+
+
+def test_filter_by_product(data):
+    report = build_report(*data, TAX, product_id="CAN-350")
+    assert [k.id for k in report.by_product] == ["CAN-350"]
+    assert report.total.revenue == D("328.20")
+
+
+def test_by_month(data):
+    report = build_report(*data, TAX)
+    assert list(report.by_month) == ["2026-11"]
+    assert report.by_month["2026-11"].revenue == report.total.revenue

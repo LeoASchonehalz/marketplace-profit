@@ -91,3 +91,8 @@ def test_missing_column_is_reported(tmp_path):
     path.write_text("N.º de venda,Estado\n1,Entregue\n", encoding="utf-8")
     with pytest.raises(AdapterError, match="colunas ausentes"):
         ML.load(path)
+
+
+def test_wrong_sheet_is_a_friendly_error(sample_dir):
+    with pytest.raises(AdapterError, match="Vendas BR"):
+        ML.load(sample_dir / "shopee_pedidos_ficticio.xlsx")
