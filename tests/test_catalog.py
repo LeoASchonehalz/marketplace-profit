@@ -7,9 +7,9 @@ from sales_profit.models import Listing, Product
 
 
 def test_load_products_keeps_pending_cost(sample_dir):
-    products = load_products(sample_dir / "products.csv")
-    assert products["CAN-001"].cost == Decimal("18.50")
-    assert products["LUM-004"].cost is None
+    products = load_products(sample_dir / "custos_ficticio.csv")
+    assert products["CAN-350"].cost == Decimal("14.00")
+    assert products["LUM-USB"].cost is None
 
 
 @pytest.mark.parametrize(
@@ -29,7 +29,7 @@ def test_load_products_errors(tmp_path, content, message):
 
 
 def test_load_links(sample_dir):
-    assert load_links(sample_dir / "links.csv") == {("mercadolivre", "MLB900003"): "POR-003"}
+    assert load_links(sample_dir / "links.csv") == {("shopee", "FONEX-PRETO"): "FONE-X-PT"}
     assert load_links(None) == {}
 
 

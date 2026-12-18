@@ -21,14 +21,20 @@ vendedor).
 6. Integração com a API do Mercado Livre via OAuth
 
 ## Regras de negócio
-- Lucro = receita − comissão e taxas − frete pago pelo vendedor − imposto − custo do produto.
-- Imposto incide sobre a receita bruta (preço × quantidade). Alíquota configurável, padrão 6%.
+- Lucro = receita − comissão e taxas − frete pago pelo vendedor − imposto − custo do produto
+  + outros ajustes − perda com devoluções.
+- Imposto incide sobre a receita bruta da linha. Alíquota configurável, padrão 6%.
+- Valores que só existem no pedido inteiro (pacote do ML, taxas repetidas da Shopee) são
+  rateados entre os itens em centavos, proporcionalmente ao valor de cada item (`allocate`).
+- "Outros ajustes": diferença entre o `Total` da planilha e a soma das outras colunas. Nunca ignorar.
 - Produto sem custo cadastrado aparece como "custo pendente". Nunca calcular lucro com custo zero.
   Um custo `0` cadastrado é um custo real; custo vazio é pendente.
 - Pedidos cancelados não entram no faturamento.
-- Devoluções aparecem separadas: receita zero, sem imposto, produto volta ao estoque (sem custo),
-  e a comissão e o frete pagos pelo vendedor contam como perda.
+- Devoluções aparecem separadas (fora das colunas de venda): receita zero, sem imposto, produto
+  volta ao estoque (sem custo), e comissão, frete e ajustes pagos pelo vendedor contam como perda.
+  A devolução pode ser do pedido inteiro ou de um item só (status por item).
 - Valores monetários sempre em `Decimal`, nunca `float`. Planilhas são lidas com todas as células como texto.
+- Colunas são localizadas pelo nome, nunca pela posição. O cabeçalho é achado pelo conteúdo.
 - Importar a mesma planilha duas vezes não duplica pedidos. Pedido = (marketplace, id externo);
   uma versão mais nova do pedido substitui a anterior.
 - Cada marketplace é um adaptador com a mesma interface (`src/sales_profit/adapters/base.py`).
@@ -42,12 +48,14 @@ vendedor).
 - Testes e demo usam somente dados fictícios (`data/sample/`).
 
 ## Formatos das planilhas
-Os cabeçalhos de Shopee e Mercado Livre em `adapters/shopee.py` e `adapters/mercadolivre.py`
-são **PROVISÓRIOS e fictícios**. Trocar pelos cabeçalhos reais quando o dono enviar.
-Nada fora desses arquivos depende dos nomes das colunas.
+A pesquisa de formatos está em `docs/formatos-marketplaces.md`, com nível de confiança
+[A], [B] ou [C] para cada coluna. Os adaptadores seguem esse documento e marcam com
+[B]/[C] o que ainda precisa ser confirmado com uma exportação real.
+- Mercado Livre: planilha de vendas `.xlsx`, aba `Vendas BR`, com pacotes e linhas de título.
+- Shopee: planilha de pedidos (`Order.all...xlsx`). Taxas da planilha "Minha Renda" ficam para depois.
 
 Arquivos de cadastro:
-- `products.csv`: `sku,nome,custo` (custo vazio = pendente)
+- Produtos (ex.: `data/sample/custos_ficticio.csv`): `sku,nome,custo` (custo vazio = pendente)
 - `links.csv`: `marketplace,anuncio_id,sku`
 
 ## Estrutura
@@ -62,8 +70,9 @@ src/sales_profit/
   report.py       agrega por produto, portal e produto × portal
   display.py      tabelas de texto para o terminal
   cli.py          linha de comando
-tests/            pytest, um arquivo por módulo
+tests/            pytest; test_report.py confere o gabarito de docs/formatos-marketplaces.md
 data/sample/      dados fictícios
+docs/             pesquisa de formatos e taxas dos portais
 ```
 
 ## Comandos (Windows, PowerShell)
@@ -76,9 +85,9 @@ pip install -e ".[dev]"
 pytest
 
 # relatório com os dados fictícios
-python -m sales_profit --products data/sample/products.csv --links data/sample/links.csv `
-  --orders shopee data/sample/shopee_pedidos.csv `
-  --orders mercadolivre data/sample/mercadolivre_vendas.csv
+python -m sales_profit --products data/sample/custos_ficticio.csv --links data/sample/links.csv `
+  --orders mercadolivre data/sample/ml_vendas_ficticio.xlsx `
+  --orders shopee data/sample/shopee_pedidos_ficticio.xlsx
 
-# opções: --tax-rate 6  --start 2026-12-01  --end 2026-12-31
+# opções: --tax-rate 6  --start 2026-11-01  --end 2026-11-30
 ```

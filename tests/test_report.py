@@ -3,88 +3,108 @@ from decimal import Decimal
 
 import pytest
 
+from conftest import LINKS_FILE, ML_FILE, PRODUCTS_FILE, SHOPEE_FILE
 from sales_profit.adapters import get_adapter
 from sales_profit.catalog import link_listings, load_links, load_products
 from sales_profit.importer import OrderBook
+from sales_profit.money import round_cents
 from sales_profit.report import build_report
 
 D = Decimal
 TAX = D("0.06")
 
+# Expected result from docs/formatos-marketplaces.md, section 5
+# (6% tax, sales only: no cancellations and no returns).
+# product, marketplace, units, revenue, fees, shipping, tax, cost, profit
+EXPECTED = [
+    ("CAN-350", "mercadolivre", 5, "199.50", "51.47", "5.62", "11.97", "70.00", "60.44"),
+    ("FONE-X-PT", "mercadolivre", 2, "259.80", "36.15", "39.73", "15.59", "124.00", "44.33"),
+    ("LUM-USB", "mercadolivre", 2, "119.80", "27.38", "0.00", "7.19", None, None),
+    ("CAN-350", "shopee", 3, "128.70", "38.52", "0.00", "7.72", "42.00", "40.46"),
+    ("FONE-X-PT", "shopee", 2, "279.80", "79.90", "0.00", "16.79", "124.00", "59.11"),
+    ("LUM-USB", "shopee", 1, "64.90", "17.48", "0.00", "3.89", None, None),
+]
 
-@pytest.fixture
-def data(sample_dir):
-    products = load_products(sample_dir / "products.csv")
+
+@pytest.fixture(scope="module")
+def data():
+    products = load_products(PRODUCTS_FILE)
     book = OrderBook()
-    book.add(get_adapter("shopee").load(sample_dir / "shopee_pedidos.csv"))
-    book.add(get_adapter("mercadolivre").load(sample_dir / "mercadolivre_vendas.csv"))
-    linked = link_listings(list(book.listings.values()), products, load_links(sample_dir / "links.csv"))
+    book.add(get_adapter("mercadolivre").load(ML_FILE))
+    book.add(get_adapter("shopee").load(SHOPEE_FILE))
+    linked = link_listings(list(book.listings.values()), products, load_links(LINKS_FILE))
     listings = {(l.marketplace, l.external_id): l for l in linked}
     return list(book.orders.values()), listings, products
 
 
-def by_id(summaries):
-    return {key.id: summary for key, summary in summaries.items()}
+@pytest.fixture(scope="module")
+def report(data):
+    return build_report(*data, TAX)
 
 
-def test_product_profit_across_marketplaces(data):
-    report = build_report(*data, TAX)
-    mug = by_id(report.by_product)["CAN-001"]
-    # Shopee: sales 149.70 - fees 29.94 - tax 8.982 - cost 55.50 = 55.278
-    #         return loss -(9.98 + 12.00) = -21.98
-    # ML:     156.00 - 21.06 - 18.90 - 9.36 - 55.50 = 51.18
-    assert mug.units_sold == 6
-    assert mug.revenue == D("305.70")
-    assert mug.known_profit == D("84.478")
-    assert mug.returned_units == 1
-    assert mug.returns_loss == D("-21.98")
+def pairs(report):
+    return {(k.id, m): s for (k, m), s in report.by_product_and_marketplace.items()}
 
 
-def test_product_by_marketplace(data):
-    report = build_report(*data, TAX)
-    pairs = {(k.id, m): s for (k, m), s in report.by_product_and_marketplace.items()}
-    assert pairs[("CAN-001", "mercadolivre")].profit == D("51.18")
-    assert pairs[("CAN-001", "shopee")].profit == D("33.298")
+@pytest.mark.parametrize("row", EXPECTED, ids=lambda r: f"{r[0]}-{r[1]}")
+def test_matches_expected_table(report, row):
+    sku, marketplace, units, revenue, fees, shipping, tax, cost, profit = row
+    s = pairs(report)[(sku, marketplace)]
+    assert s.units_sold == units
+    assert s.revenue == D(revenue)
+    assert s.fees == D(fees)
+    assert s.shipping == D(shipping)
+    assert round_cents(s.tax) == D(tax)
+    if cost is None:
+        assert s.cost_pending and s.profit is None
+    else:
+        sales_profit = s.known_profit - s.returns_loss
+        assert s.product_cost == D(cost)
+        assert round_cents(sales_profit) == D(profit)
 
 
-def test_cancelled_order_not_in_revenue(data):
-    report = build_report(*data, TAX)
-    bottle = by_id(report.by_product)["GAR-002"]
-    assert bottle.revenue == D("164.80")  # SP1003 cancelled is not counted
-    assert len(bottle.cancelled_orders) == 1
+def test_return_is_a_separate_loss(report):
+    headphone = pairs(report)[("FONE-X-PT", "shopee")]
+    assert headphone.returned_units == 1
+    assert headphone.returns_loss == D("-39.59")  # fees of the refunded order
+    assert round_cents(headphone.profit) == D("59.11") - D("39.59")
 
 
-def test_pending_cost_is_not_computed(data):
-    report = build_report(*data, TAX)
-    lamp = by_id(report.by_product)["LUM-004"]
-    assert lamp.cost_pending
-    assert lamp.profit is None
-    assert lamp.margin is None
-    assert lamp.revenue == D("129.00")
+def test_cancelled_orders_are_counted_but_not_billed(report):
+    assert len(pairs(report)[("FONE-X-PT", "mercadolivre")].cancelled_orders) == 1
+    assert len(pairs(report)[("CAN-350", "shopee")].cancelled_orders) == 1
 
 
-def test_marketplace_with_some_pending_cost_is_partial(data):
-    report = build_report(*data, TAX)
-    shopee = report.by_marketplace["shopee"]
-    assert shopee.is_partial
-    assert shopee.margin is None
+def test_manual_link_joins_different_skus(report):
+    assert ("FONE-X-PT", "shopee") in pairs(report)
+    assert report.unlinked_listings == []
 
 
-def test_manual_and_missing_links(data):
-    report = build_report(*data, TAX)
-    products = by_id(report.by_product)
-    assert products["POR-003"].units_sold == 2  # linked by links.csv
-    unlinked = products["mercadolivre:MLB900005"]
-    assert unlinked.profit is None
-    assert [l.external_id for l in report.unlinked_listings] == ["MLB900005"]
+def test_marketplace_with_pending_cost_is_partial(report):
+    assert report.by_marketplace["shopee"].is_partial
+    assert report.by_marketplace["shopee"].margin is None
+
+
+def test_product_margin(report):
+    mug = next(s for k, s in report.by_product.items() if k.id == "CAN-350")
+    assert round_cents(mug.margin * 100) == D("30.74")  # (60.44 + 40.46) / 328.20
 
 
 def test_period_filter(data):
-    report = build_report(*data, TAX, start=date(2026, 12, 6), end=date(2026, 12, 7))
-    assert report.total.revenue == D("84.90") + D("49.80")
+    report = build_report(*data, TAX, start=date(2026, 11, 1), end=date(2026, 11, 3))
+    # ML 2000001001 (39.90) and Shopee 2611FICT01 (85.80)
+    assert report.total.revenue == D("125.70")
 
 
-def test_totals_match_sum_of_marketplaces(data):
-    report = build_report(*data, TAX)
+def test_unlinked_listing_without_manual_link(data):
+    orders, listings, products = data
+    from dataclasses import replace
+    listings = {k: replace(l, product_sku=None) if k == ("shopee", "FONEX-PRETO") else l for k, l in listings.items()}
+    report = build_report(orders, listings, products, TAX)
+    assert [l.external_id for l in report.unlinked_listings] == ["FONEX-PRETO"]
+    assert any(not k.linked for k in report.by_product)
+
+
+def test_totals_match_sum_of_marketplaces(report):
     assert report.total.revenue == sum(s.revenue for s in report.by_marketplace.values())
     assert report.total.known_profit == sum(s.known_profit for s in report.by_marketplace.values())

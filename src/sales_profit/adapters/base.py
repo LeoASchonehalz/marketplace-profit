@@ -9,18 +9,18 @@ import re
 import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import date, datetime
+from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
 import pandas as pd
 
-from ..models import Listing, Order, OrderItem, OrderStatus
-from ..money import parse_money
+from ..models import Listing, Order
+from ..money import CENT, ZERO, parse_money, round_cents
 
-# Any column whose normalized name contains one of these words is dropped
-# before parsing. This is a safety net on top of each adapter's own list.
+# Any column with one of these words in its name is dropped right after the
+# file is read, before any adapter code sees it.
 PERSONAL_DATA_KEYWORDS = (
-    "comprador", "cliente", "destinatario", "cpf", "cnpj", "rg",
+    "comprador", "cliente", "destinatario", "usuario", "cpf", "cnpj", "rg",
     "endereco", "telefone", "celular", "cep", "email",
 )
 
@@ -41,12 +41,9 @@ def _words(column: object) -> set[str]:
     return set(re.split(r"[^a-z0-9]+", text)) - {""}
 
 
-def drop_personal_data(df: pd.DataFrame, extra_columns: frozenset[str] = frozenset()) -> pd.DataFrame:
+def drop_personal_data(df: pd.DataFrame) -> pd.DataFrame:
     """Remove buyer name, CPF, address, phone and similar columns."""
-    to_drop = [
-        column for column in df.columns
-        if column in extra_columns or _words(column) & set(PERSONAL_DATA_KEYWORDS)
-    ]
+    to_drop = [column for column in df.columns if _words(column) & set(PERSONAL_DATA_KEYWORDS)]
     return df.drop(columns=to_drop)
 
 
@@ -58,11 +55,8 @@ class MarketplaceAdapter(ABC):
 
     def load(self, path: str | Path) -> ParsedFile:
         df = self.read(Path(path))
-        df = drop_personal_data(df, self.personal_data_columns())
+        df = drop_personal_data(df)
         return self.parse(df)
-
-    def personal_data_columns(self) -> frozenset[str]:
-        return frozenset()
 
     @abstractmethod
     def read(self, path: Path) -> pd.DataFrame:
@@ -73,82 +67,78 @@ class MarketplaceAdapter(ABC):
         """Convert the rows into the common model."""
 
 
-class TabularAdapter(MarketplaceAdapter):
-    """Adapter for exports with one row per order line.
+# ---------------------------------------------------------------------------
+# Helpers shared by adapters
+# ---------------------------------------------------------------------------
 
-    Subclasses only declare the column names, status words and formats.
-    A marketplace with a very different file can subclass
-    MarketplaceAdapter directly instead.
+def read_table(path: Path, anchor: str, sheet: str | int = 0, csv_separator: str = ",") -> pd.DataFrame:
+    """Read a CSV or Excel file whose header row contains the column `anchor`.
+
+    Some exports have title lines above the header, and their number is not
+    fixed, so the header is found by content, never by position. Every cell
+    is read as text: numbers are converted to Decimal later.
     """
-
-    # Common field -> column name in the marketplace file.
-    columns: dict[str, str]
-    # Status text in the file -> common status.
-    statuses: dict[str, OrderStatus]
-    date_format: str
-    csv_separator: str = ","
-    personal_columns: frozenset[str] = frozenset()
-
-    REQUIRED_FIELDS = (
-        "order_id", "status", "date", "listing_id", "title", "sku",
-        "quantity", "unit_price", "commission", "seller_shipping",
-    )
-
-    def personal_data_columns(self) -> frozenset[str]:
-        return self.personal_columns
-
-    def read(self, path: Path) -> pd.DataFrame:
-        if path.suffix.lower() in (".xlsx", ".xls"):
-            return pd.read_excel(path, dtype=str, keep_default_na=False)
-        return pd.read_csv(
-            path, dtype=str, keep_default_na=False,
-            sep=self.csv_separator, encoding="utf-8-sig",
+    if path.suffix.lower() in (".xlsx", ".xls"):
+        raw = pd.read_excel(path, sheet_name=sheet, header=None, dtype=str, keep_default_na=False)
+    else:
+        raw = pd.read_csv(
+            path, header=None, dtype=str, keep_default_na=False,
+            sep=csv_separator, encoding="utf-8-sig",
         )
+    for position, row in enumerate(raw.itertuples(index=False)):
+        cells = [str(c).strip() for c in row]
+        if anchor in cells:
+            df = raw.iloc[position + 1:].reset_index(drop=True)
+            df.columns = _unique(cells)
+            df.attrs["header_line"] = position + 1  # 1-based line of the header
+            return df[[c for c in df.columns if c]]  # drop unnamed columns
+    raise AdapterError(f"cabeçalho com a coluna {anchor!r} não encontrado em {path.name}")
 
-    def parse(self, df: pd.DataFrame) -> ParsedFile:
-        missing = [self.columns[f] for f in self.REQUIRED_FIELDS if self.columns[f] not in df.columns]
-        if missing:
-            raise AdapterError(f"{self.label}: colunas ausentes: {', '.join(missing)}")
 
-        headers: dict[str, tuple[date, OrderStatus]] = {}
-        items: dict[str, list[OrderItem]] = {}
-        listings: dict[str, Listing] = {}
+def _unique(names: list[str]) -> list[str]:
+    """Rename repeated headers the way pandas does: Estado, Estado.1, ..."""
+    seen: dict[str, int] = {}
+    result = []
+    for name in names:
+        if name in seen:
+            seen[name] += 1
+            result.append(f"{name}.{seen[name]}")
+        else:
+            seen[name] = 0
+            result.append(name)
+    return result
 
-        for index, row in df.iterrows():
-            line = index + 2  # +1 for header, +1 because spreadsheets start at 1
-            value = lambda field: str(row[self.columns[field]]).strip()  # noqa: E731
-            try:
-                order_id = value("order_id")
-                if order_id not in headers:
-                    headers[order_id] = (self._parse_date(value("date")), self._parse_status(value("status")))
-                listing_id = value("listing_id")
-                items.setdefault(order_id, []).append(OrderItem(
-                    listing_external_id=listing_id,
-                    quantity=int(value("quantity")),
-                    unit_price=parse_money(value("unit_price")),
-                    commission=parse_money(value("commission")),
-                    seller_shipping=parse_money(value("seller_shipping")),
-                ))
-                listings.setdefault(listing_id, Listing(
-                    marketplace=self.name,
-                    external_id=listing_id,
-                    title=value("title"),
-                    seller_sku=value("sku") or None,
-                ))
-            except (ValueError, KeyError) as error:
-                raise AdapterError(f"{self.label}, linha {line}: {error}") from error
 
-        orders = tuple(
-            Order(self.name, order_id, order_date, status, tuple(items[order_id]))
-            for order_id, (order_date, status) in headers.items()
-        )
-        return ParsedFile(orders, tuple(listings.values()))
+def require_columns(df: pd.DataFrame, columns: list[str], label: str) -> None:
+    missing = [c for c in columns if c not in df.columns]
+    if missing:
+        raise AdapterError(f"{label}: colunas ausentes: {', '.join(missing)}")
 
-    def _parse_date(self, text: str) -> date:
-        return datetime.strptime(text, self.date_format).date()
 
-    def _parse_status(self, text: str) -> OrderStatus:
-        try:
-            return self.statuses[text]
-        except KeyError:
-            raise ValueError(f"status desconhecido: {text!r}") from None
+def money_or_zero(text: str) -> Decimal:
+    return parse_money(text) if str(text).strip() else ZERO
+
+
+def allocate(total: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Split `total` in cents, proportionally to `weights`.
+
+    The parts always add up exactly to the total: rounding leftovers go to
+    the parts that lost the most in rounding (largest remainder method).
+    Used when a value exists only for the whole order, like the fees of a
+    Mercado Livre pack or of a Shopee order with several items.
+    """
+    if not weights:
+        return []
+    weight_sum = sum(weights, ZERO)
+    if weight_sum == 0:
+        weights = [Decimal(1)] * len(weights)
+        weight_sum = Decimal(len(weights))
+    cents = round_cents(total) / CENT
+    exact = [cents * w / weight_sum for w in weights]
+    parts = [e.to_integral_value(rounding=ROUND_DOWN) for e in exact]
+    leftover = int(cents - sum(parts))
+    step = 1 if leftover >= 0 else -1
+    order = sorted(range(len(parts)), key=lambda i: (exact[i] - parts[i]) * step, reverse=True)
+    for i in order[:abs(leftover)]:
+        parts[i] += step
+    return [p * CENT for p in parts]
